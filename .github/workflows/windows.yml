@@ -13,3 +13,6 @@ jobs:
       - name: Check scripts on Windows PowerShell 5.1
         shell: powershell
         run: ./tests/Test.ps1
+      - name: Validate an inactive power scheme on a disposable VM
+        shell: powershell
+        run: ./tests/Windows.ps1
