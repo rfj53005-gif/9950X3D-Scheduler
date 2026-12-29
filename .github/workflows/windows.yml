@@ -21,18 +21,7 @@ jobs:
         run: ./tests/Lifecycle.ps1
       - name: Check the download package
         shell: powershell
-        run: |
-          python tools/package.py
-          if ($LASTEXITCODE) { throw 'Package check failed' }
-          $file = Get-Item -LiteralPath '9950X3D-Scheduler-v1.0.0-beta.1.zip'
-          $expected = (Get-Content -LiteralPath ($file.FullName + '.sha256')).Split(' ')[0]
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash -ne $expected) { throw 'Checksum mismatch' }
-          Expand-Archive -LiteralPath $file.FullName -DestinationPath "$env:RUNNER_TEMP\X3D-package"
-          $bundle = Join-Path "$env:RUNNER_TEMP\X3D-package" $file.BaseName
-          foreach ($name in '一键启用.cmd','一键回滚.cmd','检查状态.cmd','切回日常.cmd','可选微调.cmd','src\Start.ps1','rules.json') {
-            if (!(Test-Path -LiteralPath (Join-Path $bundle $name))) { throw "Missing $name in ZIP" }
-          }
-          Write-Host 'PASS: Windows extraction and filenames'
+        run: ./tests/Package.ps1
   publish:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'rfj53005-gif/9950X3D-Scheduler' && github.event.head_commit.message == 'Release v1.0.0-beta.1'
