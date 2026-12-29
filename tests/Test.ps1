@@ -19,3 +19,48 @@ $allNames = @($cfg.Games) + @($cfg.Background)
 Assert-True ($cfg.Games.Count -eq 3 -and $cfg.Background.Count -eq 19) '3 games, 19 background executables'
 Assert-True (@($allNames | Sort-Object -Unique).Count -eq 22) 'no overlapping rules'
 Assert-True ($cfg.Games -contains 'League of Legends.exe' -and $cfg.Background -contains 'LeagueClient.exe') 'match client and game separately'
+
+$src = Join-Path $root 'src'
+Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $src 'Engine.cs')))
+function Assert-Throws([scriptblock]$Operation, [string]$Description) {
+    $failed = $false
+    try { & $Operation | Out-Null } catch { $failed = $true }
+    Assert-True $failed $Description
+}
+function Set-U32([byte[]]$Data, [int]$Offset, [uint32]$Value) {
+    [BitConverter]::GetBytes($Value).CopyTo($Data,$Offset)
+}
+$cache = New-Object byte[] (56*2)
+$cores = New-Object byte[] (48*16)
+$sets = New-Object byte[] (32*32)
+foreach ($i in 0,1) {
+    $off = 56*$i
+    Set-U32 $cache $off 2
+    Set-U32 $cache ($off+4) 56
+    $cache[$off+8] = 3
+    Set-U32 $cache ($off+12) ((96-64*$i)*1MB)
+    Set-U32 $cache ($off+40) ([long]65535 -shl (16*$i))
+}
+foreach ($i in 0..15) {
+    Set-U32 $cores ($i*48+4) 48
+    $cores[$i*48+30] = 1
+    Set-U32 $cores ($i*48+32) ([long]3 -shl (2*$i))
+}
+foreach ($i in 0..31) {
+    Set-U32 $sets ($i*32) 32
+    $sets[$i*32+14] = $i
+}
+Assert-True ([X3D.Cpu]::Decode($cache,$cores,$sets).Uniform) 'uniform classes before reboot'
+foreach ($i in 0..7) { $cores[$i*48+9] = 1 }
+Assert-Throws { [X3D.Cpu]::Decode($cache,$cores,$sets) } 'reject mismatched classes'
+foreach ($i in 0..15) { $sets[$i*32+18] = 1 }
+Assert-True ([X3D.Cpu]::Decode($cache,$cores,$sets).Split) 'expected split after reboot'
+$bad = $cache.Clone()
+Set-U32 $bad 12 32MB
+Assert-Throws { [X3D.Cpu]::Decode($bad,$cores,$sets) } 'reject wrong cache'
+$bad = $sets.Clone()
+$bad[14] = 31
+Assert-Throws { [X3D.Cpu]::Decode($cache,$cores,$bad) } 'reject missing logical CPU'
+Assert-Throws { [X3D.Cpu]::Decode($cache,[byte[]]@(1,2,3),$sets) } 'reject malformed records'
+Assert-True ([X3D.Sets]::PowerPlan() -ne [guid]::Empty) 'read live power plan GUID'
+Assert-True ([X3D.Sets]::Inspect($PID) -match '^[0-9a-fA-F]{8,16}$') 'read own process CPU sets'
