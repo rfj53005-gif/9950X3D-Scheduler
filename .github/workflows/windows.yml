@@ -16,3 +16,6 @@ jobs:
       - name: Validate an inactive power scheme on a disposable VM
         shell: powershell
         run: ./tests/Windows.ps1
+      - name: Simulate setup, reboot, switching and recovery
+        shell: powershell
+        run: ./tests/Lifecycle.ps1
