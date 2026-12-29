@@ -1,0 +1,11 @@
+[Bb]ackup/
+[Ll]ogs/
+*.pow
+*.reg
+*.bak
+*.log
+*.zip
+*.dll
+*.exe
+state*.json
+*.tmp

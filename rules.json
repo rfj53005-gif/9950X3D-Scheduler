@@ -1,0 +1,28 @@
+{
+  "Games": [
+    "cs2.exe",
+    "League of Legends.exe",
+    "Cyberpunk2077.exe"
+  ],
+  "Background": [
+    "chrome.exe",
+    "msedge.exe",
+    "QQ.exe",
+    "Weixin.exe",
+    "WeChat.exe",
+    "Discord.exe",
+    "cloudmusic.exe",
+    "QQMusic.exe",
+    "Spotify.exe",
+    "steamwebhelper.exe",
+    "HwMonitor64.exe",
+    "FanControl.exe",
+    "Thunder.exe",
+    "XLLiveUD.exe",
+    "ChatGPT.exe",
+    "LeagueClient.exe",
+    "LeagueClientUx.exe",
+    "LeagueClientUxRender.exe",
+    "WeGame.exe"
+  ]
+}
