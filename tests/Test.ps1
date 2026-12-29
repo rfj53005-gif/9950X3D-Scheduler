@@ -87,3 +87,100 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-host
     } finally { if ($null -ne $owned) { $owned.Dispose() } }
     Assert-True ([X3D.Sets]::Inspect($PID) -eq $initial) 'release only the owned CPU set'
 }
+
+$UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$WinPS = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$AppRoot = Join-Path ([IO.Path]::GetTempPath()) ('x3d-test-' + [guid]::NewGuid().ToString())
+$StatePath = Join-Path $AppRoot 'state.json'
+. (Join-Path $src 'Platform.ps1')
+. (Join-Path $src 'Controller.ps1')
+. (Join-Path $src 'Extras.ps1')
+$rules = Read-Rules (Join-Path $root 'rules.json')
+Assert-True ($rules.Games.Count -eq 3) 'load bundled rules'
+Assert-True ((Get-DirectXValue 'Other=keep;VRROptimizeEnable=0;') -ceq 'Other=keep;VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;') 'preserve unrelated DirectX preferences'
+foreach ($entry in @('Enable-ScheduledTask','Start-ScheduledTask','Disable-ScheduledTask','Unregister-ScheduledTask','Set-NetAdapterAdvancedProperty')) {
+    Assert-True ((Get-Command $entry).Parameters.ContainsKey('InputObject')) "$entry accepts an exact instance"
+}
+Assert-True ((Get-Command Set-NetAdapterAdvancedProperty).Parameters.ContainsKey('NoRestart')) 'no adapter restart'
+$mockFields = @{}
+foreach ($key in '*RSSProfile','*RssMaxProcNumber','*RssBaseProcNumber','*MaxRssProcessors','*EEE','*FlowControl','Unrelated') {
+    $mockFields[$key] = [pscustomobject]@{RegistryKeyword=$key;RegistryValue=@('1')}
+}
+$mockRss = [pscustomobject]@{Enabled=$true;NumberOfReceiveQueues=8}
+$delta = @(Get-NicChanges $mockFields $mockRss)
+Assert-True ($delta.Count -eq 6 -and $delta.Key -notcontains 'Unrelated') 'only exact supported NIC fields'
+$mockFields.Remove('*RSSProfile')
+Assert-True (@(Get-NicChanges $mockFields $mockRss).Count -eq 2) 'skip incomplete RSS as a unit'
+
+# All mutating OS calls below are simulated, with a unique temporary state folder.
+$null = [IO.Directory]::CreateDirectory($AppRoot)
+try {
+    $badConfig = Join-Path $AppRoot 'invalid.json'
+    [IO.File]::WriteAllText($badConfig,'{"Games":["CS2.exe"],"Background":["cs2.exe"]}')
+    Assert-Throws { Read-Rules $badConfig } 'case-insensitive duplicate'
+    [IO.File]::WriteAllText($badConfig,'{"Games":["*.exe"],"Background":["steam.exe"]}')
+    Assert-Throws { Read-Rules $badConfig } 'reject wildcard'
+    [IO.File]::Delete($badConfig)
+    $script:reg = @{}
+    function Get-Entry([string]$Key,[string]$Name) { return $script:reg["$Key|$Name"] }
+    function Set-Entry([string]$Key,[string]$Name,$Entry) { $script:reg["$Key|$Name"] = $Entry }
+    $uniform = [pscustomobject]@{Uniform=$true;Split=$false}
+    $split = [pscustomobject]@{Uniform=$false;Split=$true}
+    Assert-Clean $uniform
+    Assert-Throws { Assert-Clean $split } 'reject existing split even without registry value'
+    $script:mask = [pscustomobject]@{Kind='DWord';Data=-65536}
+    Set-Entry $MaskKey $MaskName $script:mask
+    Assert-Throws { Assert-Clean $uniform } 'reject an externally owned mask'
+    $script:layout = $split
+    function Get-Layout { return $script:layout }
+    function Assert-NoConflict($Rules) {}
+    function Assert-Plan($State) {}
+    function Test-PlanExists([string]$Id) { return $true }
+    function Get-ActivePlan { return $script:active }
+    function Set-ActivePlan([string]$Id) { $script:active = $Id }
+    $s = [pscustomobject]@{
+        Version=1;Sid=$UserSid;Original=$Balanced;Game=[guid]::NewGuid().ToString()
+        Phase='Pending';OwnMask=$true;OwnTask=$true;GameMode=$null;Desktop=$null;Nic=$null
+    }
+    $script:active = $s.Original
+    $script:layout = $uniform
+    Assert-Throws { Enable-Profile $s $rules } 'reject activation before split'
+    Assert-True ($script:active -eq $s.Original) 'keep original plan on failed verification'
+    $script:layout = $split
+    Enable-Profile $s $rules
+    $s = Get-State
+    Assert-True ($s.Phase -eq 'Game' -and $script:active -eq $s.Game -and (Get-Entry $GameKey $GameValue).Data -eq 0) 'enable game mode after validation'
+    Restore-Profile $s
+    $s = Get-State
+    Assert-True ($s.Phase -eq 'Daily' -and $script:active -eq $s.Original -and $null -eq (Get-Entry $GameKey $GameValue) -and (Test-Mask)) 'daily restores absent GameBar value and keeps split'
+    Set-Entry $GameKey $GameValue ([pscustomobject]@{Kind='DWord';Data=1})
+    Enable-Profile $s $rules
+    Restore-Profile $s
+    Assert-True ((Get-Entry $GameKey $GameValue).Data -eq 1) 'restore original nonzero GameBar value'
+    $script:active = [guid]::NewGuid().ToString()
+    $foreignPlan = $script:active
+    Assert-Throws { Enable-Profile $s $rules } 'do not replace third-party power plan'
+    Restore-Profile $s
+    Assert-True ($script:active -eq $foreignPlan) 'preserve manual plan change'
+    $s.Desktop = @(Get-DesktopChanges)
+    Save-State $s
+    $s = Get-State
+    foreach ($item in $s.Desktop) { Set-Change $item }
+    $item = $s.Desktop[0]
+    Set-Entry $item.Key $item.Name ([pscustomobject]@{Kind='DWord';Data=50})
+    Undo-Desktop $s
+    Assert-True ((Get-Entry $item.Key $item.Name).Data -eq 50 -and $null -eq $s.Desktop) 'preserve later edits on desktop rollback'
+    Remove-GroupMask $s
+    Assert-True ($null -eq (Get-Entry $MaskKey $MaskName) -and !(Get-State).OwnMask) 'undo releases owned mask'
+    Set-Entry $MaskKey $MaskName $script:mask
+    Remove-GroupMask $s
+    Assert-True (Test-Mask) 'undo does not release external mask'
+    $s.Sid = 'different'
+    Save-State $s
+    Assert-Throws { Get-State } 'reject wrong owner'
+} finally {
+    foreach ($file in 'state.json','state.json.prev','state.json.tmp','invalid.json') {
+        [IO.File]::Delete((Join-Path $AppRoot $file))
+    }
+    [IO.Directory]::Delete($AppRoot)
+}
