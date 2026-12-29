@@ -19,4 +19,6 @@ if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').Inst
     $lines = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NoLogo -NonInteractive -ExecutionPolicy Bypass -File $launcher Status
     if ($LASTEXITCODE -ne 1 -or ($lines -join ' ') -notmatch '9950X3D') { throw "Unexpected status result $lines" }
     Write-Host 'PASS: packaged launcher rejects unsupported OS'
+    # GitHub's shell wrapper forwards the last native exit code, including this expected rejection.
+    $global:LASTEXITCODE = 0
 }
