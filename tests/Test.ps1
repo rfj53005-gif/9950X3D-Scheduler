@@ -64,3 +64,26 @@ Assert-Throws { [X3D.Cpu]::Decode($cache,$cores,$bad) } 'reject missing logical 
 Assert-Throws { [X3D.Cpu]::Decode($cache,[byte[]]@(1,2,3),$sets) } 'reject malformed records'
 Assert-True ([X3D.Sets]::PowerPlan() -ne [guid]::Empty) 'read live power plan GUID'
 Assert-True ([X3D.Sets]::Inspect($PID) -match '^[0-9a-fA-F]{8,16}$') 'read own process CPU sets'
+
+. (Join-Path $src 'Profile.ps1')
+Assert-True ($Ac.Count -eq 25 -and $Ac.PROCFREQMAX -eq 5250 -and $Ac.PROCFREQMAX1 -eq 0) 'frequency input and AC settings'
+Assert-True ($Ac.PERFEPP1 -eq 0 -and $Ac.PROCTHROTTLEMIN1 -eq 100 -and $Ac.SHORTTHREADRUNTIMETHRESHOLD -eq 5000) 'v5 parameters'
+$liveId = Get-ActivePlan
+Assert-True (Test-PlanExists $liveId) 'enumerate power schemes'
+Assert-True ((Get-AcValue $liveId PROCTHROTTLEMIN) -le 100) 'parse live powercfg /qh'
+Assert-Throws { Set-GamingPersonality $liveId } 'never modify active plan'
+Assert-Throws { Set-GamingPersonality $Balanced } 'never modify Balanced'
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    # Only the current, disposable CI PowerShell process. The application never targets itself.
+    $assignMethod = [X3D.Sets].GetMethod('Assign',[Reflection.BindingFlags]'NonPublic,Static')
+    $selfExe = [IO.Path]::GetFileName((Get-Process -Id $PID).Path)
+    $initial = [X3D.Sets]::Inspect($PID)
+    Assert-True ($initial -eq '00000000') 'empty default set on CI worker'
+    $owned = $assignMethod.Invoke($null,@([int]$PID,[string]$selfExe,[uint64]1))
+    try {
+        Assert-True ($null -ne $owned -and [X3D.Sets]::Inspect($PID) -eq '00000001') 'native apply and readback on CI process'
+        $other = $assignMethod.Invoke($null,@([int]$PID,[string]$selfExe,[uint64]2))
+        Assert-True ($null -eq $other) 'preserve existing CPU set'
+    } finally { if ($null -ne $owned) { $owned.Dispose() } }
+    Assert-True ([X3D.Sets]::Inspect($PID) -eq $initial) 'release only the owned CPU set'
+}
