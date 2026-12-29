@@ -35,16 +35,44 @@ $original = Get-ActivePlan
 $trial = [pscustomobject]@{Original=$original;Game=[guid]::NewGuid().ToString()}
 if (Test-PlanExists $trial.Game) { throw 'Scheme collision' }
 try {
-    foreach ($key in $Ac.Keys) {
-        try { $null = Get-AcValue $Balanced $key }
-        catch { Write-Host "Unsupported on runner: $($_.Exception.Message)" }
+    $server = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').InstallationType -match 'Server'
+    try { $null = Get-GameProfile $Balanced }
+    catch {
+        if (!$server -or $_.Exception.Message -notmatch 'does not exist') { throw }
+        # Windows Server lacks the client GameMode profile. First prove that the real
+        # missing profile rejects the copy and automatically cleans it up.
+        $rejected = $false
+        try { New-GamePlan $trial } catch {
+            if ($_.Exception.Message -notmatch '/queryprofile.*PROFILE_GAMEMODE') { throw }
+            $rejected = $true
+        }
+        if (!$rejected -or (Test-PlanExists $trial.Game) -or (Get-ActivePlan) -ne $original) { throw 'Failure cleanup did not preserve original plan' }
+        Write-Host 'PASS: absent GameMode rejects and removes the temporary copy'
+        Write-Host 'Server runner: simulate only the missing client GameMode read for the positive case.'
+        $script:mockAc = 'Current AC Power Setting Index: Unknown'
+        function Get-GameProfile([string]$Id) {
+            'Power scheme: ' + $Id
+            'PROFILE_GAMEMODE'
+            'Power Setting GUID: 75b0ae3f-bce0-45a7-8c89-c9611c25e100'
+            'Alias: PROCFREQMAX'
+            $script:mockAc
+            'Current DC Power Setting Index: 0x00000000'
+        }
     }
-    try { Invoke-Power /queryprofile $Balanced PROFILE_GAMEMODE PROCFREQMAX | Write-Host }
-    catch { Write-Host "Unable to read GameMode on runner: $($_.Exception.Message)" }
     New-GamePlan $trial
     Assert-Plan $trial
     if ((Get-ActivePlan) -ne $original) { throw 'Active plan changed' }
     Write-Host 'PASS: create, configure and verify inactive gaming copy'
+    if (Get-Variable mockAc -Scope Script -ErrorAction SilentlyContinue) {
+        $script:mockAc = 'Current AC Power Setting Index: 0x00000000'
+        $rejected = $false
+        try { Assert-Plan $trial } catch {
+            if ($_.Exception.Message -notmatch 'GameMode') { throw }
+            $rejected = $true
+        }
+        if (!$rejected) { throw 'Explicit GameMode override was ignored' }
+        Write-Host 'PASS: reject explicit GameMode override even if it is zero'
+    }
 } finally {
     if ((Get-ActivePlan) -ne $trial.Game -and (Test-PlanExists $trial.Game)) {
         $null = Invoke-Power /delete $trial.Game

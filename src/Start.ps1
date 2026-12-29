@@ -3,7 +3,8 @@
 param(
     [ValidateSet('Status','Game','Daily','Undo','Extras','Watch')]
     [string]$Action = 'Status',
-    [string]$CallerSid = ''
+    [string]$CallerSid = '',
+    [switch]$Interactive
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
@@ -75,6 +76,6 @@ try {
 } finally {
     if ($entered) { $guard.ReleaseMutex() }
     if ($guard) { $guard.Dispose() }
-    if ($CallerSid) { $null = Read-Host '按 Enter 关闭管理员窗口' }
+    if ($CallerSid -or ($Interactive -and $admin -and $code -eq 0)) { $null = Read-Host '按 Enter 关闭管理员窗口' }
 }
 exit $code

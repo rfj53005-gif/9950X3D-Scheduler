@@ -35,6 +35,9 @@ function Stop-Watcher($State) {
     }
     if ($task.State -ne 'Disabled') { $null = Disable-ScheduledTask -InputObject $task }
     [IO.File]::Delete($ReadyFlag)
+    # A login activation may have saved its GameBar backup while the caller was waiting.
+    $latest = Get-State
+    if ($latest -and $latest.Game -eq $State.Game) { $State.GameMode = $latest.GameMode }
 }
 function Start-Watcher($State) {
     $t = Get-OurTask

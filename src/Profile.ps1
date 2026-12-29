@@ -90,6 +90,9 @@ function Set-GamingPersonality([string]$Id) {
         if ($i -ne $index -and $before[$i] -ne $check[$i]) { throw "副本有额外变化，第 $i 行。" }
     }
 }
+function Get-GameProfile([string]$Id) {
+    Invoke-Power /queryprofile $Id PROFILE_GAMEMODE PROCFREQMAX | Where-Object { $_ -match '\S' }
+}
 function Assert-Plan($State) {
     if (!(Test-OwnedPlan $State)) { throw '游戏计划副本不存在。' }
     $id = $State.Game
@@ -99,7 +102,7 @@ function Assert-Plan($State) {
     if ((Get-AcValue $id PERSONALITY SUB_NONE) -ne 1 -or
         (Get-AcValue $id ASPM SUB_PCIEXPRESS) -ne 0 -or
         (Get-AcValue $id $UsbSuspend $UsbGroup) -ne 0) { throw '计划类型或外设电源项未通过核对。' }
-    $profile = @(Invoke-Power /queryprofile $id PROFILE_GAMEMODE PROCFREQMAX | Where-Object { $_ -match '\S' })
+    $profile = @(Get-GameProfile $id)
     if ($profile.Count -lt 6 -or ($profile -join ' ') -notmatch '75b0ae3f-bce0-45a7-8c89-c9611c25e100' -or
         $profile[-2] -notmatch '(未知|未指定|Unknown)\s*$') { throw 'GameMode 有频率覆盖或无法核实。已停止启用。' }
 }
