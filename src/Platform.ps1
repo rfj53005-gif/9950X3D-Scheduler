@@ -141,7 +141,7 @@ function Set-GroupMask($State) {
     # Record intent before the write. Never replace an existing mask.
     $State.OwnMask = $true
     Save-State $State
-    $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($MaskKey.Substring(19))
+    $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($MaskKey.Substring('HKEY_LOCAL_MACHINE\'.Length))
     try {
         if ($k.GetValueNames() -contains $MaskName) {
             $State.OwnMask = $false

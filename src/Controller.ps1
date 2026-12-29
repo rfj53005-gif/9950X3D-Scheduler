@@ -42,8 +42,8 @@ function Start-Watcher($State) {
     if ($t.State -eq 'Running' -and [IO.File]::Exists($ReadyFlag) -and ![IO.File]::Exists($StopFlag)) { return }
     Stop-Watcher $State
     [IO.File]::Delete($StopFlag)
-    $t = Enable-ScheduledTask -InputObject (Get-OurTask)
-    Start-ScheduledTask -InputObject $t
+    $null = Enable-ScheduledTask -InputObject (Get-OurTask)
+    Start-ScheduledTask -InputObject (Get-OurTask)
     $limit = [DateTime]::UtcNow.AddSeconds(25)
     while ([DateTime]::UtcNow -lt $limit) {
         Start-Sleep -Milliseconds 350
@@ -188,7 +188,9 @@ function Invoke-Game($State,$Rules) {
         return
     }
     Assert-GamesClosed $Rules
-    if ((Get-OurTask).State -eq 'Running' -and ![IO.File]::Exists($ReadyFlag)) {
+    $task = Get-OurTask
+    if (!$task -or !$State.OwnTask) { throw '登录任务不存在，请先回滚。' }
+    if ($task.State -eq 'Running' -and ![IO.File]::Exists($ReadyFlag)) {
         throw '登录任务正在初始化，请稍后检查状态。'
     }
     try {

@@ -31,7 +31,8 @@ $Ac = [ordered]@{
     HETEROCLASS0FLOORPERF = 0
 }
 function Invoke-Power {
-    $lines = & "$env:SystemRoot\System32\powercfg.exe" @args 2>&1
+    try { $lines = & "$env:SystemRoot\System32\powercfg.exe" @args 2>&1 }
+    catch { throw "powercfg $($args -join ' ') 失败。$($_.Exception.Message)" }
     if ($LASTEXITCODE -ne 0) { throw "powercfg $($args -join ' ') 失败。$($lines -join ' ')" }
     return $lines
 }

@@ -35,6 +35,12 @@ $original = Get-ActivePlan
 $trial = [pscustomobject]@{Original=$original;Game=[guid]::NewGuid().ToString()}
 if (Test-PlanExists $trial.Game) { throw 'Scheme collision' }
 try {
+    foreach ($key in $Ac.Keys) {
+        try { $null = Get-AcValue $Balanced $key }
+        catch { Write-Host "Unsupported on runner: $($_.Exception.Message)" }
+    }
+    try { Invoke-Power /queryprofile $Balanced PROFILE_GAMEMODE PROCFREQMAX | Write-Host }
+    catch { Write-Host "Unable to read GameMode on runner: $($_.Exception.Message)" }
     New-GamePlan $trial
     Assert-Plan $trial
     if ((Get-ActivePlan) -ne $original) { throw 'Active plan changed' }
